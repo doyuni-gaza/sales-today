@@ -22,25 +22,41 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Unzip and prepare site
+      - name: Prepare site
         run: |
           set -e
           shopt -s nullglob
+          rm -rf _site _tmp
           mkdir -p _site _tmp
-          zips=(*.zip)
-          if [ ${#zips[@]} -gt 0 ]; then
-            echo "Unzipping ${zips[0]}"
-            unzip -q -o "${zips[0]}" -d _tmp
+
+          # أحدث ملف zip حسب تاريخ آخر رفع له
+          newest=""; newest_t=0
+          for z in *.zip; do
+            t=$(git log -1 --format=%ct -- "$z" 2>/dev/null || echo 0)
+            t=${t:-0}
+            echo "zip: $z (commit time $t)"
+            if [ "$t" -ge "$newest_t" ]; then newest="$z"; newest_t="$t"; fi
+          done
+
+          if [ -n "$newest" ]; then
+            echo "Using: $newest"
+            unzip -q -o "$newest" -d _tmp
             idx=$(find _tmp -name index.html -not -path '*/__MACOSX/*' | head -n 1)
-            if [ -z "$idx" ]; then echo "index.html not found inside the zip"; exit 1; fi
+            if [ -z "$idx" ]; then echo "index.html not found inside $newest"; exit 1; fi
             cp -a "$(dirname "$idx")"/. _site/
           else
-            cp index.html sw.js manifest.webmanifest *.png _site/
+            echo "No zip found, using root files"
+            cp index.html sw.js manifest.webmanifest _site/
+            cp *.png _site/ 2>/dev/null || true
           fi
+
           rm -rf _site/__MACOSX
           touch _site/.nojekyll
           test -f _site/index.html
+          test -f _site/sw.js
           ls -la _site
 
       - uses: actions/configure-pages@v5
